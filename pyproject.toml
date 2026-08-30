@@ -9,6 +9,7 @@ dependencies = [
     "reportlab>=4.0",
     "matplotlib>=3.8",
     "pandas>=2.0",
+    "duckdb>=1.0",
 ]
 
 [project.optional-dependencies]

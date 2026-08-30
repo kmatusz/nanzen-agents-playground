@@ -64,10 +64,14 @@ def create_model() -> object:
 def run_task(task_def: dict) -> dict:
     """Run a single task and return the result."""
     model = create_model()
+    agent_kwargs = {}
+    if "max_steps" in task_def:
+        agent_kwargs["max_steps"] = task_def["max_steps"]
     agent = ActorAgent(
         name=task_def["agent_name"],
         role=task_def["role"],
         model=model,
+        **agent_kwargs,
     )
 
     try:

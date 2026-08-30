@@ -13,6 +13,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape
 
 from smolagents import Tool
 
@@ -32,6 +33,7 @@ def build_pdf(
       - {"type": "heading", "text": "..."}
       - {"type": "paragraph", "text": "..."}
       - {"type": "table", "headers": [...], "rows": [[...], ...]}
+      - {"type": "list", "items": [{"bold": "...", "text": "..."}, ...]}
       - {"type": "chart", "chart_type": "bar|line|pie",
             "title": "...", "labels": [...],
             "datasets": [{"label": "...", "data": [...]}]}
@@ -69,6 +71,21 @@ def build_pdf(
     body_style = ParagraphStyle(
         "DocBody", parent=styles["Normal"], fontSize=10, leading=14, spaceAfter=8
     )
+    cell_style = ParagraphStyle("DocCell", parent=styles["Normal"], fontSize=8, leading=10)
+    cell_header_style = ParagraphStyle(
+        "DocCellHeader",
+        parent=cell_style,
+        textColor=colors.white,
+        fontName="Helvetica-Bold",
+        fontSize=9,
+    )
+    list_style = ParagraphStyle(
+        "DocListItem",
+        parent=body_style,
+        leftIndent=14,
+        bulletIndent=0,
+        spaceAfter=6,
+    )
 
     story: list[Any] = [Paragraph(title, title_style), Spacer(1, 12)]
 
@@ -86,7 +103,25 @@ def build_pdf(
             rows = section.get("rows", [])
             table_data = [headers, *rows] if headers else rows
             if table_data:
-                t = Table(table_data, repeatRows=1)
+                num_cols = len(table_data[0])
+                # Wrap every cell in a Paragraph so long text (e.g. a "Notes"
+                # column) wraps within the column instead of overflowing the
+                # page, and give columns explicit, page-width-proportional
+                # widths so reportlab knows where to wrap.
+                wrapped_data = [
+                    [
+                        Paragraph(
+                            escape(str(cell)),
+                            cell_header_style if r == 0 and headers else cell_style,
+                        )
+                        for cell in row
+                    ]
+                    for r, row in enumerate(table_data)
+                ]
+                col_width = doc.width / num_cols
+                t = Table(
+                    wrapped_data, repeatRows=1 if headers else 0, colWidths=[col_width] * num_cols
+                )
                 t.setStyle(
                     TableStyle(
                         [
@@ -96,6 +131,7 @@ def build_pdf(
                             ("FONTSIZE", (0, 0), (-1, 0), 9),
                             ("FONTSIZE", (0, 1), (-1, -1), 8),
                             ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
                             ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
                             (
                                 "ROWBACKGROUNDS",
@@ -109,6 +145,19 @@ def build_pdf(
                     )
                 )
                 story.extend([t, Spacer(1, 10)])
+
+        elif section_type == "list":
+            items = section.get("items", [])
+            for item in items:
+                if isinstance(item, dict):
+                    bold = escape(item.get("bold", ""))
+                    text = escape(item.get("text", ""))
+                    label = f"<b>{bold}</b> {text}" if bold else text
+                else:
+                    label = escape(str(item))
+                story.append(Paragraph(f"• {label}", list_style))
+            if items:
+                story.append(Spacer(1, 4))
 
         elif section_type == "chart":
             chart_bytes = _render_chart(section)
@@ -193,6 +242,9 @@ class PDFReportTool(Tool):
                 '  {"type": "paragraph", "text": "Body text..."}\n'
                 '  {"type": "table", "headers": ["Col1", "Col2"], '
                 '"rows": [["val1", "val2"], ...]}\n'
+                '  {"type": "list", "items": [{"bold": "Lead-in:", "text": "detail..."}, ...]}\n'
+                "    (use this for findings/recommendations lists instead of one paragraph "
+                'with inline numbering; "bold" is optional)\n'
                 '  {"type": "chart", "chart_type": "bar|line|pie", '
                 '"title": "Chart Title", "labels": ["A", "B"], '
                 '"datasets": [{"label": "Series 1", "data": [10, 20]}]}'
