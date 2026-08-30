@@ -11,7 +11,7 @@ import logging
 
 from smolagents import CodeAgent
 
-from challenge.tools import CSVReaderTool, PDFReportTool
+from challenge.tools import CSVReaderTool, PDFReportTool, QueryTool
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,14 @@ data from a shared context and producing reports.
 - Role: {role}
 
 ## Available data sources
-You have access to CSV data via the `read_context` tool. Available sources:
+The same data sources are available two ways:
+  - `read_context`: returns raw rows as text, for reading narrative detail
+    (descriptions, notes, timelines). Filter by account_id when relevant.
+  - `query_context`: runs a read-only SQL query (SELECT/WITH) over the same
+    sources, each available as a same-named table. Use this for any sum,
+    count, aggregate, or total.
+Sources: accounts, billing, product_usage, support_tickets, crm_interactions,
+emails, contracts, purchase_orders.
   - accounts: customer master data (account_id, name, industry, segment, etc.)
   - billing: invoicing events, payments, amounts, statuses
   - product_usage: weekly product usage metrics per department
@@ -37,13 +44,23 @@ You have access to CSV data via the `read_context` tool. Available sources:
 
 ## How to work
 1. Read the task carefully.
-2. Use `read_context` to gather the data you need. Filter by account_id when relevant.
-3. Analyze the data in code — compute aggregates, find patterns, identify issues.
-4. Use `create_report` to produce a PDF with your findings.
-5. Return a short summary of what you found.
+2. Use `read_context` to explore and understand the data, and to gather
+   narrative detail (descriptions, notes, timelines).
+3. Use `query_context` (SQL) for any sum, count, aggregate, or total — never
+   compute these by adding up numbers parsed from `read_context`'s text
+   output in generated Python.
+4. If a number looks like it should reconcile but doesn't (e.g. an invoice
+   that appears unpaid with no explanation), check for related rows that
+   might be missing the expected account_id — join/filter by a more
+   specific key (e.g. invoice_id, contract_reference) instead of only
+   account_id, since source data can have incomplete rows.
+5. Use `create_report` to produce a PDF with your findings.
+6. Return a short summary of what you found.
 
 ## Rules
 - Always ground your analysis in the actual data — never fabricate numbers.
+- All sums/aggregates/totals must come from `query_context`, not manual
+  arithmetic over `read_context`'s text output.
 - When creating reports, include relevant data tables and charts.
 - Be concise in your summaries.
 """
@@ -63,8 +80,8 @@ class ActorAgent:
         self.name = name
         self.role = role
 
-        # Default tools: CSV reader + PDF report. Additional tools can be passed.
-        default_tools = [CSVReaderTool(), PDFReportTool()]
+        # Default tools: CSV reader + SQL query + PDF report. Additional tools can be passed.
+        default_tools = [CSVReaderTool(), QueryTool(), PDFReportTool()]
         all_tools = default_tools + (tools or [])
 
         self.agent = CodeAgent(

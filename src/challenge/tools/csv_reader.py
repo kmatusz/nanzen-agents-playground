@@ -32,8 +32,13 @@ def read_csv_source(
     source: str,
     account_id: str | None = None,
     limit: int = 50,
-) -> list[dict[str, str]]:
-    """Read rows from a CSV data source, optionally filtering by account_id."""
+) -> tuple[list[dict[str, str]], int]:
+    """Read rows from a CSV data source, optionally filtering by account_id.
+
+    Returns (rows, total_matched) — total_matched counts every row that
+    passed the filter, even past `limit`, so callers can tell truncated
+    results apart from a genuinely complete result set.
+    """
     if source not in DATA_SOURCES:
         raise ValueError(f"Unknown source '{source}'. Available: {sorted(DATA_SOURCES.keys())}")
 
@@ -42,6 +47,7 @@ def read_csv_source(
         raise FileNotFoundError(f"Data file not found: {csv_path}")
 
     rows: list[dict[str, str]] = []
+    total_matched = 0
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
@@ -49,11 +55,11 @@ def read_csv_source(
             if account_id and "account_id" in row:
                 if row["account_id"] != account_id:
                     continue
-            rows.append(dict(row))
-            if len(rows) >= limit:
-                break
+            total_matched += 1
+            if len(rows) < limit:
+                rows.append(dict(row))
 
-    return rows
+    return rows, total_matched
 
 
 class CSVReaderTool(Tool):
@@ -95,7 +101,9 @@ class CSVReaderTool(Tool):
     ) -> str:
         effective_limit = limit if limit is not None else 50
         try:
-            rows = read_csv_source(source, account_id=account_id, limit=effective_limit)
+            rows, total_matched = read_csv_source(
+                source, account_id=account_id, limit=effective_limit
+            )
         except (ValueError, FileNotFoundError) as exc:
             return f"ERROR: {exc}"
 
@@ -111,4 +119,12 @@ class CSVReaderTool(Tool):
         for row in rows:
             lines.append(" | ".join(row.get(h, "") for h in headers))
 
-        return f"({len(rows)} rows from '{source}')\n" + "\n".join(lines)
+        if total_matched > len(rows):
+            header = (
+                f"({len(rows)} of {total_matched} matching rows returned from "
+                f"'{source}' — increase 'limit' to see more)"
+            )
+        else:
+            header = f"({len(rows)} rows from '{source}')"
+
+        return header + "\n" + "\n".join(lines)

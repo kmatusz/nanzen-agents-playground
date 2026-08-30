@@ -14,14 +14,26 @@ TASKS: list[dict] = [
         "name": "billing_summary",
         "agent_name": "BillingAnalyst",
         "role": "Billing and payment analysis specialist",
+        "max_steps": 30,
         "prompt": (
             "Analyze the billing history for account MERID-001 (Meridian Health).\n"
-            "1. Read the billing data and summarize total invoiced vs total paid.\n"
-            "2. Identify any late payments or outstanding invoices.\n"
+            "\n"
+            "billing is an event log (event_type: invoice_issued, payment_received, "
+            "credit_note_issued, refund_completed, adjustment, reconciled, etc.) — there is "
+            "not one row per invoice, so never sum the amount column blindly. Use "
+            "query_context (SQL) grouped by event_type for every total; do not sum numbers "
+            "parsed from read_context's text output.\n"
+            "\n"
+            "1. Compute total invoiced vs total paid via query_context.\n"
+            "2. Identify any late payments or outstanding invoices. Before reporting an "
+            "invoice as outstanding, use query_context to check for billing rows sharing "
+            "that invoice_id regardless of account_id — some legitimate payment rows have "
+            "a blank account_id and would otherwise look like a missing payment.\n"
             "3. Create a PDF report called 'billing_summary_merid001.pdf' with:\n"
             "   - A summary paragraph of the billing relationship\n"
             "   - A table of all invoices with their status and amounts\n"
-            "   - Any notable findings (disputes, credits, late payments)"
+            "   - Notable findings (disputes, credits, late payments) as a 'list' section "
+            "with a bold lead-in per item, not one paragraph with inline numbering"
         ),
     },
     {
